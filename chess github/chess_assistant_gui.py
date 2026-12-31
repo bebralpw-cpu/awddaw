@@ -290,8 +290,8 @@ class ChessAssistantApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Chess — офлайн")
-        self.root.minsize(1400, 900)
-        self.root.geometry("1500x950")
+        self.root.minsize(1180, 760)
+        self.root.geometry("1360x860")
         self.root.configure(bg="#0d0d0f")
 
         self._apply_modern_style()
@@ -354,10 +354,6 @@ class ChessAssistantApp:
         self.evaluation_history: list[float] = [0.0]
         self.board_light = LIGHT_SQUARE
         self.board_dark = DARK_SQUARE
-        self.highlight_hanging = tk.BooleanVar(value=True)
-        self.hanging_pieces: set[int] = set()
-        self.capture_effect_square: Optional[int] = None
-        self.capture_effect_start: float = 0.0
         self.highlight_hanging = tk.BooleanVar(value=True)
         self.hanging_pieces: set[int] = set()
         self.capture_effect_square: Optional[int] = None
@@ -1038,7 +1034,7 @@ class ChessAssistantApp:
         self.future_moves.clear()
         self.last_move = None
         self.evaluation_history = [0.0]
-        self.game_mode.set("Игра с компьютером")
+        # Do not write game_mode here: its trace callback starts this method.
         self.active_section.set("Быстрая игра")
         self._refresh_board()
         self._append_log("Быстрая игра с ботом: вы играете белыми, бот играет чёрными.")
@@ -1046,26 +1042,58 @@ class ChessAssistantApp:
         self._play_sound("start")
 
     def _bot_move(self) -> None:
-        if not self.quick_bot.get() or self.busy or not self.auto_bot_move.get():
+        if not self.quick_bot.get() or not self.auto_bot_move.get():
             return
         board = self.assistant.board
         if board.is_game_over(claim_draw=True) or board.turn == self.user_color:
             return
-
-        suggestion = ChessAssistant(board).suggest_perfect(
-            depth=max(1, int(self.ai_level.get())),
-            time_limit=0.05,
-            engine_path=self.stockfish_path.get().strip() or None,
-        )
-        if suggestion is None:
+        if self.busy:
+            # Wait for the player's hint/screen analysis to finish instead of
+            # silently skipping the computer's turn.
+            self.root.after(180, self._bot_move)
             return
 
+        fen = self.assistant.fen()
+        depth = max(1, int(self.ai_level.get()))
+        engine_path = self.stockfish_path.get().strip() or None
+        self.busy = True
+        self._set_status("Компьютер думает...")
+        threading.Thread(
+            target=self._bot_worker,
+            args=(fen, depth, engine_path),
+            daemon=True,
+        ).start()
+
+    def _bot_worker(self, fen: str, depth: int, engine_path: Optional[str]) -> None:
+        try:
+            board = _board_from_fen(fen)
+            suggestion = ChessAssistant(board).suggest_perfect(
+                depth=depth, time_limit=0.5, engine_path=engine_path
+            )
+            self.queue.put(("bot_move", (fen, suggestion)))
+        except Exception as exc:  # pragma: no cover - GUI safety
+            self.queue.put(("error", f"Ошибка хода компьютера: {exc}"))
+
+    def _apply_bot_result(self, payload: object) -> None:
+        self.busy = False
+        if not isinstance(payload, tuple) or len(payload) != 2:
+            self._set_status("Не удалось получить ход компьютера.")
+            return
+        fen, suggestion = payload
+        # Ignore a late result if the user changed the position meanwhile.
+        if self.assistant.fen() != fen:
+            self._set_status("Позиция изменилась — ход компьютера отменён.")
+            return
+        if not isinstance(suggestion, Suggestion):
+            self._set_status("Компьютер не нашёл легального хода.")
+            self._finish_game_if_over(mode="Игра с компьютером", record_match=True)
+            return
         move = suggestion.move
         try:
             self.assistant.apply_move(move.uci())
         except ValueError:
+            self._set_status("Ход компьютера больше не подходит к позиции.")
             return
-
         self.current_suggestion = None
         self.future_moves.clear()
         self.last_move = move
@@ -1078,7 +1106,7 @@ class ChessAssistantApp:
 
     def _start_puzzle(self) -> None:
         self.quick_bot.set(False)
-        self.game_mode.set("Решение задач")
+        # The selected mode is already stored by the combobox trace callback.
         self.active_section.set("Задачи")
         puzzle = PUZZLES[self.puzzle_index % len(PUZZLES)]
         self.puzzle_solution = puzzle["solution"]
@@ -1317,26 +1345,29 @@ class ChessAssistantApp:
         engine_path = self.stockfish_path.get().strip() or None
         if not self.stockfish_enabled.get() or not engine_path:
             return None
+        engine = None
         try:
             import subprocess
             creationflags = 0
             if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
                 creationflags = subprocess.CREATE_NO_WINDOW
             engine = chess.engine.SimpleEngine.popen_uci(engine_path, creationflags=creationflags)
-            info = engine.analyse(board, chess.engine.Limit(depth=depth, time=time_limit))
-            engine.quit()
+            info = engine.analyse(board, chess.engine.Limit(depth=max(1, depth), time=max(0.01, time_limit)))
             score = info.get("score")
-            if score is None:
+            if score is None or score.relative is None:
                 return None
-            relative = score.relative
-            if relative is None:
+            value = score.relative.score(mate_score=100000)
+            if value is None:
                 return None
-            value = relative.score(mate_score=100000)
-            if board.turn == chess.BLACK:
-                value = -value
-            return value
-        except Exception:
+            return int(value if board.turn == chess.WHITE else -value)
+        except (OSError, ValueError, chess.engine.EngineError):
             return None
+        finally:
+            if engine is not None:
+                try:
+                    engine.quit()
+                except chess.engine.EngineError:
+                    pass
 
     def _evaluate_last_move(self, move: chess.Move, board_before: chess.Board) -> None:
         """Store Chess.com-style verdict + score badge for the just-played move."""
@@ -1740,6 +1771,8 @@ class ChessAssistantApp:
         self._refresh_board()
         self._append_log(format_suggestion(suggestion))
         self._set_status("Быстрый поиск завершен.")
+        if self.quick_bot.get() and self.auto_bot_move.get() and self.assistant.board.turn != self.user_color:
+            self.root.after(120, self._bot_move)
 
     def _poll_queue(self) -> None:
         try:
@@ -1749,6 +1782,8 @@ class ChessAssistantApp:
                     self._apply_result(payload)  # type: ignore[arg-type]
                 elif kind == "suggestion":
                     self._apply_suggestion(payload if isinstance(payload, Suggestion) else None)
+                elif kind == "bot_move":
+                    self._apply_bot_result(payload)
                 elif kind == "error":
                     self.busy = False
                     self._set_status(f"Ошибка: {payload}")
@@ -2552,10 +2587,12 @@ class ChessAssistantApp:
             self.stockfish_path.set(path)
 
     def _on_close(self) -> None:
-        if self.auto_after_id is not None:
-            self.root.after_cancel(self.auto_after_id)
-        if self.poll_after_id is not None:
-            self.root.after_cancel(self.poll_after_id)
+        for callback_id in (self.auto_after_id, self.poll_after_id):
+            if callback_id is not None:
+                try:
+                    self.root.after_cancel(callback_id)
+                except tk.TclError:
+                    pass
         self.root.destroy()
 
 
