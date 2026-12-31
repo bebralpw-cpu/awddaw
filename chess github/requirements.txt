@@ -1,0 +1,6 @@
+python-chess>=1.9.0
+mss>=9.0.1
+pillow>=10.0.0
+pytesseract>=0.3.10
+opencv-python>=4.8.0
+tksvg>=0.7.0
