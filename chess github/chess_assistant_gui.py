@@ -161,7 +161,7 @@ class RoundedButton(tk.Canvas):
         width = max(2, int(float(self.cget("width"))))
         height = max(2, int(float(self.cget("height"))))
         bg = self.active_bg if self._hover or self._pressed else self.normal_bg
-        _round_rect(self, 1, 1, width - 1, height - 1, 12, fill=bg, outline="#55555a" if self._hover else "#333336")
+        _round_rect(self, 1, 1, width - 1, height - 1, 8, fill=bg, outline="#66666d" if self._hover else "#38383f")
         self.create_text(width / 2, height / 2, text=self.text, fill=self.text_fg, font=("Segoe UI", 9, "bold"))
 
 
@@ -290,9 +290,13 @@ class ChessAssistantApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Chess — офлайн")
-        self.root.minsize(1400, 900)
-        self.root.geometry("1500x950")
-        self.root.configure(bg="#0d0d0f")
+        self.root.minsize(1180, 760)
+        self.root.geometry("1360x860")
+        self.root.configure(bg="#09090b")
+        try:
+            self.root.attributes("-alpha", 0.97)
+        except tk.TclError:
+            pass
 
         self._apply_modern_style()
 
@@ -335,6 +339,9 @@ class ChessAssistantApp:
         self.show_eval = tk.BooleanVar(value=True)
         self.auto_bot_move = tk.BooleanVar(value=True)
         self.active_section = tk.StringVar(value="Главная")
+        self.interface_density = tk.StringVar(value="Обычная")
+        self.glass_transparency = tk.BooleanVar(value=True)
+        self.compact_panels = tk.BooleanVar(value=False)
         self.quick_bot = tk.BooleanVar(value=False)
         self.offline_mode = tk.BooleanVar(value=True)
         self.local_profile_name = tk.StringVar(value="Игрок")
@@ -354,10 +361,6 @@ class ChessAssistantApp:
         self.evaluation_history: list[float] = [0.0]
         self.board_light = LIGHT_SQUARE
         self.board_dark = DARK_SQUARE
-        self.highlight_hanging = tk.BooleanVar(value=True)
-        self.hanging_pieces: set[int] = set()
-        self.capture_effect_square: Optional[int] = None
-        self.capture_effect_start: float = 0.0
         self.highlight_hanging = tk.BooleanVar(value=True)
         self.hanging_pieces: set[int] = set()
         self.capture_effect_square: Optional[int] = None
@@ -944,57 +947,86 @@ class ChessAssistantApp:
             self._append_log("Турниры: используйте «Быстрая игра» и «История матчей».")
 
     def _open_settings(self) -> None:
-        """Open a settings section for Stockfish, hints, sound, board and pieces."""
-
+        """Open a complete settings window with interface and chess options."""
         window = tk.Toplevel(self.root)
-        window.title("Настройки")
-        window.configure(bg="#0d0d0f")
-        window.geometry("620x520")
-        window.minsize(520, 420)
+        window.title("Настройки — Chess")
+        window.configure(bg="#09090b")
+        window.geometry("760x850")
+        window.minsize(680, 720)
         window.transient(self.root)
         window.columnconfigure(0, weight=1)
+        window.rowconfigure(0, weight=1)
+        try:
+            window.attributes("-alpha", 0.98 if self.glass_transparency.get() else 1.0)
+        except tk.TclError:
+            pass
 
-        frame = ttk.Frame(window, style="Card.TFrame", padding=16)
-        frame.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        frame = ttk.Frame(window, style="Card.TFrame", padding=18)
+        frame.grid(row=0, column=0, sticky="nsew", padx=14, pady=14)
         frame.columnconfigure(1, weight=1)
+        ttk.Label(frame, text="Настройки", style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(frame, text="Внешний вид и поведение шахматного помощника", style="Subtle.TLabel").grid(row=1, column=0, columnspan=3, sticky="w", pady=(3, 16))
 
-        ttk.Label(frame, text="Настройки", style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 12))
+        appearance = ttk.LabelFrame(frame, text="Интерфейс · Mono Glass", style="Card.TLabelframe", padding=12)
+        appearance.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(0, 12))
+        appearance.columnconfigure(1, weight=1)
+        ttk.Label(appearance, text="Стиль", style="Subtle.TLabel").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Label(appearance, text="Монохромное стекло", style="BestMove.TLabel").grid(row=0, column=1, sticky="w", padx=8)
+        ttk.Checkbutton(appearance, text="Полупрозрачное окно", variable=self.glass_transparency, command=self._set_window_transparency).grid(row=1, column=0, columnspan=2, sticky="w", pady=4)
+        ttk.Checkbutton(appearance, text="Компактные панели", variable=self.compact_panels, command=self._set_interface_density).grid(row=2, column=0, columnspan=2, sticky="w", pady=4)
+        ttk.Label(appearance, text="Плотность", style="Subtle.TLabel").grid(row=3, column=0, sticky="w", pady=4)
+        density = ttk.Combobox(appearance, textvariable=self.interface_density, values=["Компактная", "Обычная", "Свободная"], state="readonly", width=18)
+        density.grid(row=3, column=1, sticky="w", padx=8, pady=4)
+        density.bind("<<ComboboxSelected>>", lambda _event: self._set_interface_density())
 
-        ttk.Checkbutton(frame, text="Подсказки лучшего хода", variable=self.hints_enabled).grid(row=1, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Использовать Stockfish", variable=self.stockfish_enabled).grid(row=2, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Звуки", variable=self.sound_enabled).grid(row=3, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Подсветить взятие фигур", variable=self.highlight_hanging).grid(row=4, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Показывать оценку хода", variable=self.show_eval).grid(row=5, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Автоход компьютера", variable=self.auto_bot_move).grid(row=6, column=0, columnspan=3, sticky="w", pady=4)
+        gameplay = ttk.LabelFrame(frame, text="Игровой процесс", style="Card.TLabelframe", padding=12)
+        gameplay.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(0, 12))
+        ttk.Checkbutton(gameplay, text="Подсказки лучшего хода", variable=self.hints_enabled).grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Использовать Stockfish", variable=self.stockfish_enabled).grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Автоход компьютера", variable=self.auto_bot_move).grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Показывать оценку позиции", variable=self.show_eval).grid(row=3, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Подсвечивать доступные взятия", variable=self.highlight_hanging).grid(row=4, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Звуки ходов", variable=self.sound_enabled).grid(row=5, column=0, sticky="w", pady=3)
+        ttk.Checkbutton(gameplay, text="Перевернуть доску (чёрные снизу)", variable=self.board_flipped, command=self._draw_board).grid(row=6, column=0, sticky="w", pady=3)
 
-        ttk.Label(frame, text="Stockfish exe:", style="Subtle.TLabel").grid(row=7, column=0, sticky="w", pady=6)
-        stockfish_entry = ttk.Entry(frame, textvariable=self.stockfish_path)
-        stockfish_entry.grid(row=4, column=1, sticky="ew", padx=8, pady=6)
-        self._button(frame, "...", self._choose_stockfish, width=3).grid(row=4, column=2, sticky="e", pady=6)
+        engine = ttk.LabelFrame(frame, text="Движок и анализ", style="Card.TLabelframe", padding=12)
+        engine.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(0, 12))
+        engine.columnconfigure(1, weight=1)
+        ttk.Label(engine, text="Stockfish EXE", style="Subtle.TLabel").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Entry(engine, textvariable=self.stockfish_path).grid(row=0, column=1, sticky="ew", padx=8, pady=4)
+        self._button(engine, "Обзор", self._choose_stockfish).grid(row=0, column=2, pady=4)
+        ttk.Label(engine, text="Глубина", style="Subtle.TLabel").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Scale(engine, from_=1, to=30, orient=tk.HORIZONTAL, variable=self.depth).grid(row=1, column=1, sticky="ew", padx=8, pady=4)
+        ttk.Label(engine, text="Время анализа", style="Subtle.TLabel").grid(row=2, column=0, sticky="w", pady=4)
+        ttk.Scale(engine, from_=0.01, to=2.0, orient=tk.HORIZONTAL, variable=self.time_limit).grid(row=2, column=1, sticky="ew", padx=8, pady=4)
+        ttk.Label(engine, text="Уровень ИИ", style="Subtle.TLabel").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Scale(engine, from_=1, to=20, orient=tk.HORIZONTAL, variable=self.ai_level, command=lambda _value: self._apply_ai_level()).grid(row=3, column=1, sticky="ew", padx=8, pady=4)
+        self._button(engine, "Проверить Stockfish", self._check_stockfish, style="Accent.TButton").grid(row=4, column=0, columnspan=3, sticky="ew", pady=(8, 0))
 
-        ttk.Label(frame, text="Глубина Stockfish:", style="Subtle.TLabel").grid(row=5, column=0, sticky="w", pady=4)
-        ttk.Scale(frame, from_=1, to=30, orient=tk.HORIZONTAL, variable=self.depth).grid(row=5, column=1, sticky="ew", padx=8, pady=4)
+        board = ttk.LabelFrame(frame, text="Оформление доски", style="Card.TLabelframe", padding=12)
+        board.grid(row=5, column=0, columnspan=3, sticky="ew")
+        board.columnconfigure(1, weight=1)
+        ttk.Label(board, text="Цвет клеток", style="Subtle.TLabel").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Combobox(board, textvariable=self.board_theme, values=["Зелёная", "Тёмная", "Классическая", "Деревянная", "Синяя", "Чёрно-белая"], state="readonly").grid(row=0, column=1, sticky="ew", padx=8, pady=4)
+        ttk.Label(board, text="Стиль фигур", style="Subtle.TLabel").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Combobox(board, textvariable=self.piece_theme, values=["Объёмные", "Минималистичные", "Классические", "Простые", "Цветные"], state="readonly").grid(row=1, column=1, sticky="ew", padx=8, pady=4)
 
-        ttk.Label(frame, text="Время анализа:", style="Subtle.TLabel").grid(row=6, column=0, sticky="w", pady=4)
-        ttk.Scale(frame, from_=0.01, to=2.0, orient=tk.HORIZONTAL, variable=self.time_limit).grid(row=6, column=1, sticky="ew", padx=8, pady=4)
+        footer = ttk.Frame(frame, style="Card.TFrame")
+        footer.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(14, 0))
+        footer.columnconfigure(0, weight=1)
+        self._button(footer, "Готово", window.destroy, style="Accent.TButton").grid(row=0, column=0, sticky="ew")
 
-        ttk.Label(frame, text="Уровень ИИ:", style="Subtle.TLabel").grid(row=7, column=0, sticky="w", pady=4)
-        ttk.Scale(frame, from_=1, to=20, orient=tk.HORIZONTAL, variable=self.ai_level, command=lambda _value: self._apply_ai_level()).grid(row=7, column=1, sticky="ew", padx=8, pady=4)
+    def _set_window_transparency(self) -> None:
+        try:
+            alpha = 0.97 if self.glass_transparency.get() else 1.0
+            self.root.attributes("-alpha", alpha)
+        except tk.TclError:
+            self._set_status("Прозрачность не поддерживается этой системой.")
 
-        ttk.Label(frame, text="Доска:", style="Subtle.TLabel").grid(row=8, column=0, sticky="w", pady=4)
-        ttk.Combobox(frame, textvariable=self.board_theme, values=["Зелёная", "Тёмная", "Классическая", "Деревянная", "Синяя", "Чёрно-белая"], state="readonly").grid(row=8, column=1, sticky="ew", padx=8, pady=4)
-
-        ttk.Label(frame, text="Фигуры:", style="Subtle.TLabel").grid(row=9, column=0, sticky="w", pady=4)
-        ttk.Combobox(frame, textvariable=self.piece_theme, values=["Объёмные", "Минималистичные", "Классические", "Простые", "Цветные"], state="readonly").grid(row=9, column=1, sticky="ew", padx=8, pady=4)
-
-        ttk.Checkbutton(frame, text="Перевернуть доску (чёрные снизу)", variable=self.board_flipped, command=self._draw_board).grid(row=10, column=0, columnspan=3, sticky="w", pady=4)
-
-        buttons = ttk.Frame(frame, style="Card.TFrame")
-        buttons.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(12, 0))
-        buttons.columnconfigure(0, weight=1)
-        buttons.columnconfigure(1, weight=1)
-        self._button(buttons, "Проверить Stockfish", self._check_stockfish, style="Accent.TButton").grid(row=0, column=0, sticky="ew", padx=4)
-        self._button(buttons, "Закрыть", window.destroy).grid(row=0, column=1, sticky="ew", padx=4)
+    def _set_interface_density(self) -> None:
+        compact = self.compact_panels.get() or self.interface_density.get() == "Компактная"
+        self.root.tk.call("tk", "scaling", 0.9 if compact else 1.0 if self.interface_density.get() == "Обычная" else 1.08)
+        self._set_status("Плотность интерфейса обновлена.")
 
     def _check_stockfish(self) -> None:
         engine_path = self.stockfish_path.get().strip() or None
@@ -1038,7 +1070,7 @@ class ChessAssistantApp:
         self.future_moves.clear()
         self.last_move = None
         self.evaluation_history = [0.0]
-        self.game_mode.set("Игра с компьютером")
+        # Do not write game_mode here: its trace callback starts this method.
         self.active_section.set("Быстрая игра")
         self._refresh_board()
         self._append_log("Быстрая игра с ботом: вы играете белыми, бот играет чёрными.")
@@ -1046,26 +1078,58 @@ class ChessAssistantApp:
         self._play_sound("start")
 
     def _bot_move(self) -> None:
-        if not self.quick_bot.get() or self.busy or not self.auto_bot_move.get():
+        if not self.quick_bot.get() or not self.auto_bot_move.get():
             return
         board = self.assistant.board
         if board.is_game_over(claim_draw=True) or board.turn == self.user_color:
             return
-
-        suggestion = ChessAssistant(board).suggest_perfect(
-            depth=max(1, int(self.ai_level.get())),
-            time_limit=0.05,
-            engine_path=self.stockfish_path.get().strip() or None,
-        )
-        if suggestion is None:
+        if self.busy:
+            # Wait for the player's hint/screen analysis to finish instead of
+            # silently skipping the computer's turn.
+            self.root.after(180, self._bot_move)
             return
 
+        fen = self.assistant.fen()
+        depth = max(1, int(self.ai_level.get()))
+        engine_path = self.stockfish_path.get().strip() or None
+        self.busy = True
+        self._set_status("Компьютер думает...")
+        threading.Thread(
+            target=self._bot_worker,
+            args=(fen, depth, engine_path),
+            daemon=True,
+        ).start()
+
+    def _bot_worker(self, fen: str, depth: int, engine_path: Optional[str]) -> None:
+        try:
+            board = _board_from_fen(fen)
+            suggestion = ChessAssistant(board).suggest_perfect(
+                depth=depth, time_limit=0.5, engine_path=engine_path
+            )
+            self.queue.put(("bot_move", (fen, suggestion)))
+        except Exception as exc:  # pragma: no cover - GUI safety
+            self.queue.put(("error", f"Ошибка хода компьютера: {exc}"))
+
+    def _apply_bot_result(self, payload: object) -> None:
+        self.busy = False
+        if not isinstance(payload, tuple) or len(payload) != 2:
+            self._set_status("Не удалось получить ход компьютера.")
+            return
+        fen, suggestion = payload
+        # Ignore a late result if the user changed the position meanwhile.
+        if self.assistant.fen() != fen:
+            self._set_status("Позиция изменилась — ход компьютера отменён.")
+            return
+        if not isinstance(suggestion, Suggestion):
+            self._set_status("Компьютер не нашёл легального хода.")
+            self._finish_game_if_over(mode="Игра с компьютером", record_match=True)
+            return
         move = suggestion.move
         try:
             self.assistant.apply_move(move.uci())
         except ValueError:
+            self._set_status("Ход компьютера больше не подходит к позиции.")
             return
-
         self.current_suggestion = None
         self.future_moves.clear()
         self.last_move = move
@@ -1078,7 +1142,7 @@ class ChessAssistantApp:
 
     def _start_puzzle(self) -> None:
         self.quick_bot.set(False)
-        self.game_mode.set("Решение задач")
+        # The selected mode is already stored by the combobox trace callback.
         self.active_section.set("Задачи")
         puzzle = PUZZLES[self.puzzle_index % len(PUZZLES)]
         self.puzzle_solution = puzzle["solution"]
@@ -1317,26 +1381,29 @@ class ChessAssistantApp:
         engine_path = self.stockfish_path.get().strip() or None
         if not self.stockfish_enabled.get() or not engine_path:
             return None
+        engine = None
         try:
             import subprocess
             creationflags = 0
             if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
                 creationflags = subprocess.CREATE_NO_WINDOW
             engine = chess.engine.SimpleEngine.popen_uci(engine_path, creationflags=creationflags)
-            info = engine.analyse(board, chess.engine.Limit(depth=depth, time=time_limit))
-            engine.quit()
+            info = engine.analyse(board, chess.engine.Limit(depth=max(1, depth), time=max(0.01, time_limit)))
             score = info.get("score")
-            if score is None:
+            if score is None or score.relative is None:
                 return None
-            relative = score.relative
-            if relative is None:
+            value = score.relative.score(mate_score=100000)
+            if value is None:
                 return None
-            value = relative.score(mate_score=100000)
-            if board.turn == chess.BLACK:
-                value = -value
-            return value
-        except Exception:
+            return int(value if board.turn == chess.WHITE else -value)
+        except (OSError, ValueError, chess.engine.EngineError):
             return None
+        finally:
+            if engine is not None:
+                try:
+                    engine.quit()
+                except chess.engine.EngineError:
+                    pass
 
     def _evaluate_last_move(self, move: chess.Move, board_before: chess.Board) -> None:
         """Store Chess.com-style verdict + score badge for the just-played move."""
@@ -1413,58 +1480,46 @@ class ChessAssistantApp:
         self._append_log("Используйте «Первый/Предыдущий/Следующий/Последний ход» для просмотра.")
 
     def _apply_modern_style(self) -> None:
+        """Monochrome glass-inspired theme with restrained contrast."""
         style = ttk.Style(self.root)
         style.theme_use("clam")
-
-        base_bg = "#0d0d0f"
-        panel_bg = "#171719"
-        input_bg = "#101012"
-        text_fg = "#f5f5f5"
-        muted_fg = "#a1a1aa"
-        border = "#333336"
-        accent = "#f5f5f5"
-
+        base_bg, panel_bg, raised_bg = "#09090b", "#151518", "#1c1c20"
+        input_bg, text_fg, muted_fg, border = "#101013", "#f4f4f5", "#a1a1aa", "#303036"
+        accent = "#f4f4f5"
         style.configure(".", background=base_bg, foreground=text_fg, font=("Segoe UI", 10))
         style.configure("TFrame", background=base_bg)
         style.configure("Card.TFrame", background=panel_bg, relief=tk.FLAT)
-        style.configure("Sidebar.TFrame", background=panel_bg, relief=tk.FLAT)
-        style.configure("Player.TFrame", background=panel_bg, relief=tk.FLAT)
-        style.configure("Premium.TFrame", background="#222226", relief=tk.FLAT)
+        style.configure("Sidebar.TFrame", background="#111114", relief=tk.FLAT)
+        style.configure("Player.TFrame", background=raised_bg, relief=tk.FLAT)
+        style.configure("Premium.TFrame", background=raised_bg, relief=tk.FLAT)
         style.configure("TLabel", background=base_bg, foreground=text_fg)
-        style.configure("Title.TLabel", background=panel_bg, foreground="#ffffff", font=("Segoe UI", 16, "bold"))
+        style.configure("Title.TLabel", background=panel_bg, foreground="#fafafa", font=("Segoe UI Semibold", 16))
         style.configure("Subtle.TLabel", background=panel_bg, foreground=muted_fg, font=("Segoe UI", 9))
-        style.configure("BestMove.TLabel", background=panel_bg, foreground=accent, font=("Segoe UI", 11, "bold"))
-        style.configure("Logo.TLabel", background=panel_bg, foreground=accent, font=("Segoe UI", 20, "bold"))
-        style.configure("PremiumTitle.TLabel", background="#222226", foreground=accent, font=("Segoe UI", 11, "bold"))
-        style.configure("PlayerName.TLabel", background=panel_bg, foreground="#ffffff", font=("Segoe UI", 11, "bold"))
-        style.configure("Avatar.TLabel", background=panel_bg, foreground=accent, font=("Segoe UI", 24))
-        style.configure("Timer.TLabel", background=panel_bg, foreground=accent, font=("Cascadia Code", 13, "bold"))
-
+        style.configure("BestMove.TLabel", background=panel_bg, foreground=accent, font=("Segoe UI Semibold", 11))
+        style.configure("Logo.TLabel", background="#111114", foreground=accent, font=("Segoe UI Semibold", 20))
+        style.configure("PremiumTitle.TLabel", background=raised_bg, foreground=accent, font=("Segoe UI Semibold", 11))
+        style.configure("PlayerName.TLabel", background=raised_bg, foreground="#ffffff", font=("Segoe UI Semibold", 11))
+        style.configure("Avatar.TLabel", background=raised_bg, foreground=accent, font=("Segoe UI", 24))
+        style.configure("Timer.TLabel", background=raised_bg, foreground=accent, font=("Cascadia Code", 13, "bold"))
         style.configure("Card.TLabelframe", background=panel_bg, foreground=accent, bordercolor=border, lightcolor=border, darkcolor=border, relief=tk.FLAT)
-        style.configure("Card.TLabelframe.Label", background=panel_bg, foreground=accent, font=("Segoe UI", 10, "bold"))
-
-        style.configure("TEntry", fieldbackground=input_bg, foreground="#ffffff", insertcolor="#ffffff", bordercolor=border, lightcolor=border, darkcolor=border, padding=6)
-        style.configure("TCheckbutton", background=panel_bg, foreground=text_fg, indicatorcolor=input_bg, padding=4)
+        style.configure("Card.TLabelframe.Label", background=panel_bg, foreground=accent, font=("Segoe UI Semibold", 10))
+        style.configure("TEntry", fieldbackground=input_bg, foreground="#ffffff", insertcolor="#ffffff", bordercolor=border, lightcolor=border, darkcolor=border, padding=7)
+        style.configure("TCheckbutton", background=panel_bg, foreground=text_fg, indicatorcolor=input_bg, padding=5)
         style.map("TCheckbutton", background=[("active", panel_bg)], foreground=[("active", "#ffffff")], indicatorcolor=[("selected", accent), ("active", accent)])
-        style.configure("TCombobox", fieldbackground=input_bg, background=panel_bg, foreground=text_fg, arrowcolor=text_fg, bordercolor=border, lightcolor=border, darkcolor=border, padding=4)
-        style.map("TCombobox", fieldbackground=[("readonly", input_bg)], background=[("readonly", panel_bg)], foreground=[("readonly", text_fg)])
+        style.configure("TCombobox", fieldbackground=input_bg, background=raised_bg, foreground=text_fg, arrowcolor=text_fg, bordercolor=border, lightcolor=border, darkcolor=border, padding=6)
+        style.map("TCombobox", fieldbackground=[("readonly", input_bg)], background=[("readonly", raised_bg)], foreground=[("readonly", text_fg)])
         style.configure("TScale", background=panel_bg, troughcolor=border, sliderlength=18)
-
-        style.configure("TButton", background="#252529", foreground="#f5f5f5", borderwidth=0, padding=(10, 7), font=("Segoe UI", 9, "bold"))
-        style.map("TButton", background=[("active", "#303035"), ("pressed", "#f5f5f5"), ("disabled", "#252529")], foreground=[("disabled", muted_fg), ("pressed", "#0a0a0a")])
-
-        style.configure("Nav.TButton", background=panel_bg, foreground=muted_fg, anchor="w", padding=(12, 9))
-        style.map("Nav.TButton", background=[("active", "#252529"), ("pressed", "#f5f5f5")], foreground=[("active", text_fg), ("pressed", "#0a0a0a")])
-        style.configure("NavActive.TButton", background="#252529", foreground=accent, anchor="w", padding=(12, 9))
-        style.map("NavActive.TButton", background=[("active", "#303035"), ("pressed", "#f5f5f5")], foreground=[("active", accent), ("pressed", "#0a0a0a")])
-
-        style.configure("Accent.TButton", background=accent, foreground="#0a0a0a")
-        style.map("Accent.TButton", background=[("active", "#d4d4d4"), ("pressed", "#ffffff")], foreground=[("active", "#0a0a0a"), ("pressed", "#000000")])
-
-        style.configure("Danger.TButton", background="#29292d", foreground="#ffffff")
-        style.map("Danger.TButton", background=[("active", "#3a3a40"), ("pressed", "#f5f5f5")], foreground=[("active", "#ffffff"), ("pressed", "#000000")])
-
-        style.configure("TScrollbar", background="#252529", troughcolor=input_bg, bordercolor=border, arrowcolor=text_fg)
+        style.configure("TButton", background=raised_bg, foreground="#f4f4f5", borderwidth=0, padding=(11, 8), font=("Segoe UI", 9, "bold"))
+        style.map("TButton", background=[("active", "#29292f"), ("pressed", "#e4e4e7"), ("disabled", raised_bg)], foreground=[("disabled", muted_fg), ("pressed", "#09090b")])
+        style.configure("Nav.TButton", background="#111114", foreground=muted_fg, anchor="w", padding=(13, 10))
+        style.map("Nav.TButton", background=[("active", "#222227"), ("pressed", "#e4e4e7")], foreground=[("active", text_fg), ("pressed", "#09090b")])
+        style.configure("NavActive.TButton", background="#29292f", foreground=accent, anchor="w", padding=(13, 10))
+        style.map("NavActive.TButton", background=[("active", "#33333a"), ("pressed", "#e4e4e7")], foreground=[("active", accent), ("pressed", "#09090b")])
+        style.configure("Accent.TButton", background="#eeeeef", foreground="#09090b")
+        style.map("Accent.TButton", background=[("active", "#d4d4d8"), ("pressed", "#ffffff")], foreground=[("active", "#09090b"), ("pressed", "#000000")])
+        style.configure("Danger.TButton", background="#29292f", foreground="#ffffff")
+        style.map("Danger.TButton", background=[("active", "#3a3a42"), ("pressed", "#e4e4e7")], foreground=[("active", "#ffffff"), ("pressed", "#09090b")])
+        style.configure("TScrollbar", background="#29292f", troughcolor=input_bg, bordercolor=border, arrowcolor=text_fg)
 
     def _button(
         self,
@@ -1740,6 +1795,8 @@ class ChessAssistantApp:
         self._refresh_board()
         self._append_log(format_suggestion(suggestion))
         self._set_status("Быстрый поиск завершен.")
+        if self.quick_bot.get() and self.auto_bot_move.get() and self.assistant.board.turn != self.user_color:
+            self.root.after(120, self._bot_move)
 
     def _poll_queue(self) -> None:
         try:
@@ -1749,6 +1806,8 @@ class ChessAssistantApp:
                     self._apply_result(payload)  # type: ignore[arg-type]
                 elif kind == "suggestion":
                     self._apply_suggestion(payload if isinstance(payload, Suggestion) else None)
+                elif kind == "bot_move":
+                    self._apply_bot_result(payload)
                 elif kind == "error":
                     self.busy = False
                     self._set_status(f"Ошибка: {payload}")
@@ -2552,10 +2611,12 @@ class ChessAssistantApp:
             self.stockfish_path.set(path)
 
     def _on_close(self) -> None:
-        if self.auto_after_id is not None:
-            self.root.after_cancel(self.auto_after_id)
-        if self.poll_after_id is not None:
-            self.root.after_cancel(self.poll_after_id)
+        for callback_id in (self.auto_after_id, self.poll_after_id):
+            if callback_id is not None:
+                try:
+                    self.root.after_cancel(callback_id)
+                except tk.TclError:
+                    pass
         self.root.destroy()
 
 
